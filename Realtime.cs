@@ -135,6 +135,7 @@ partial class Lorea {
 
         static void ConfigureSpeech(SpeechRecognitionEngine engine, RecognizerInfo english) {
             engine.LoadGrammar(FastGrammar(english));
+            engine.LoadGrammar(new DictationGrammar { Name = "Free speech", Weight = .45f });
             var named = new GrammarBuilder { Culture = english.Culture };
             named.Append(new Choices("click", "point to", "select", "switch to", "open", "show me"));
             named.AppendDictation();
@@ -166,7 +167,7 @@ partial class Lorea {
                 MonitorVoice(engine);
                 engine.SetInputToDefaultAudioDevice();
                 engine.SpeechHypothesized += (o,e) => Dispatcher.BeginInvoke(new Action(() => {
-                    if (closed || engine != recognizer || approving) return;
+                    if (closed || engine != recognizer || approving || resolving) return;
                     Say(e.Result.Text);
                     if (numbered == null) return;
                     var partial = Regex.Match(e.Result.Text.ToLowerInvariant(), @"(?:select|point to|click|show) (.+)$");
@@ -187,7 +188,7 @@ partial class Lorea {
                 listening = continuous = true;
                 realtime = true;
                 SetMode("Listening", false);
-                ReadyLocal("Try “show numbers” or “scroll down”. Say “stop listening” to finish.");
+                ReadyLocal("Ask in your own words. Say “stop listening” to finish.");
                 engine.RecognizeAsync(RecognizeMode.Multiple);
             } catch {
                 StopVoice();
@@ -205,13 +206,13 @@ partial class Lorea {
                 return;
             }
             if (text == "stop" || text == "cancel") { CancelLocal(); ReadyLocal("Stopped"); return; }
-            if (approving) return;
+            if (approving || resolving) return;
             if (recognized.Confidence < .72f) { ReadyLocal("Please repeat that"); return; }
             if (guideOnly && !text.StartsWith("point to ") && !text.StartsWith("show ") && !text.StartsWith("select ") && !text.StartsWith("click ") && text != "hide numbers") {
-                ReadyLocal("Guide only is on.");
+                Think(recognized.Text, null, true);
                 return;
             }
-            input.Text = text;
+            input.Text = Regex.Replace(recognized.Text, @"^computer\s+", "", RegexOptions.IgnoreCase);
             Execute(true);
         }
 
@@ -239,6 +240,13 @@ partial class Lorea {
 
         void CancelLocal() {
             generation++;
+            localAnswer = null;
+            reviewedStep = null;
+            if (planning != null) {
+                planning.Cancel();
+                planning.Dispose();
+                planning = null;
+            }
             resolving = approving = false;
             if (local != null) local.Stop.Cancel();
             local = null;
@@ -337,7 +345,7 @@ partial class Lorea {
                     ClearPointer();
                 } else if (!updating && DateTime.UtcNow.Ticks > nextUpdate) RefreshTags();
             }
-            if (resolving && Moved()) {
+            if (resolving && planning == null && Moved()) {
                 CancelLocal();
                 ReadyLocal("Paused for mouse control.");
             }
@@ -409,7 +417,8 @@ partial class Lorea {
                 if (verb == "numbers" || matches.Count != 1 ||
                     (selected == null && LiveSession.MatchTarget(matches, phrase) == null)) {
                     resolving = false;
-                    PaintNumbers(matches);
+                    if (verb == "numbers") PaintNumbers(matches);
+                    else Think(input.Text.Trim(), null, verb == "point");
                     return;
                 }
                 var hit = matches[0];
@@ -438,9 +447,9 @@ partial class Lorea {
         }
 
         async void ApproveLocal() {
-            if (!approving || local == null) return;
+            if (!approving || (local == null && reviewedStep == null)) return;
             var session = local;
-            if (session.Draft != null) {
+            if (session != null && session.Draft != null) {
                 var answer = MessageBox.Show(this, session.App + " · " + session.Description + "\n\nEnter without submitting?\n\n" + session.Draft,
                     "Lorea · Check text", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
                 if (answer != MessageBoxResult.Yes || local != session) return;
@@ -449,8 +458,11 @@ partial class Lorea {
             int version = generation;
             SetMode("Working", false);
             try {
-                await Task.Run(() => session.Apply(true), session.Stop.Token);
-                if (version == generation) ReadyLocal(session.Description);
+                var step = reviewedStep;
+                reviewedStep = null;
+                if (step != null) await step();
+                else await Task.Run(() => session.Apply(true), session.Stop.Token);
+                if (version == generation) ReadyLocal(session == null ? "Ready" : session.Description);
             } catch (Exception ex) {
                 if (version == generation && !closed) ReadyLocal(ex.Message);
             }

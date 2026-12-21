@@ -14,7 +14,7 @@ try {
     if (!$speech) { throw 'Windows .NET Framework System.Speech is required.' }
     $target = @('/target:winexe', '/out:Lorea.exe')
     if ($TestLive) { $target = @('/target:exe', '/main:LiveTest', '/out:LiveTest.exe', 'LiveTest.cs') }
-    & "$fx\csc.exe" /nologo @target /platform:x64 /optimize+ /r:Microsoft.CSharp.dll "/r:$speech" /win32icon:Lorea.ico @refs Lorea.cs Taskbar.cs Assistant.cs Freefall.cs Live.cs Session.cs Realtime.cs
+    & "$fx\csc.exe" /nologo @target /platform:x64 /optimize+ /r:System.Net.Http.dll /r:System.Web.Extensions.dll /r:Microsoft.CSharp.dll "/r:$speech" /win32icon:Lorea.ico @refs Lorea.cs Taskbar.cs Assistant.cs Freefall.cs Live.cs Session.cs Realtime.cs Planner.cs
     if ($LASTEXITCODE) { throw 'Lorea compilation failed.' }
 } finally {
     Pop-Location

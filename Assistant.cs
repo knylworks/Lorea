@@ -206,11 +206,11 @@ partial class Lorea {
 
         void Execute() { Execute(false); }
 
-        void Execute(bool spoken) {
+        void Execute(bool spoken, bool reviewed = false) {
             if (live != null) return;
             if (listening && !spoken) return;
             var text = Freefall.Normalize(input.Text);
-            if (!text.StartsWith("switch to ") && TryLocal(text)) return;
+            if (!reviewed && !text.StartsWith("switch to ") && TryLocal(text)) return;
             CancelLocal();
             Action action = null;
             switch (text) {
@@ -262,8 +262,9 @@ partial class Lorea {
                 };
             }
             if (action == null) {
+                if (reviewed) { ReadyLocal("That action is unavailable here."); return; }
                 if (TryLocal(text)) return;
-                ReadyLocal("No matching command. Try “show numbers” or “point to” and a name.");
+                Think(input.Text.Trim());
                 return;
             }
             if (spoken && continuous) {

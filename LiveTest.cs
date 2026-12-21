@@ -168,6 +168,29 @@ partial class Lorea {
                 ReceiveSpeech(engine.EmulateRecognize("stop listening"));
                 if (listening || ghost != null || local != null) throw new Exception("Stop did not clean up");
                 Console.WriteLine("Voice stop and cursor cleanup passed");
+                if (Environment.GetEnvironmentVariable("LOREA_TEST_OLLAMA") == "1") {
+                    input.Text = "I'd like to get back to the home page, can you take me there?";
+                    watch.Restart();
+                    Execute();
+                    while (resolving) await System.Threading.Tasks.Task.Delay(50);
+                    Console.WriteLine("Local plan " + watch.ElapsedMilliseconds + " ms " + feedback.Text);
+                    if (!approving || reviewedStep == null || !selected.Current.IsSelected || !feedback.Text.Contains("Home"))
+                        throw new Exception("Unexpected proposed step");
+                    ApproveLocal();
+                    for (int i = 0; i < 100 && selected.Current.IsSelected; i++) await System.Threading.Tasks.Task.Delay(25);
+                    if (selected.Current.IsSelected) throw new Exception("Tab did not change");
+                    input.Text = "What is the capital of Japan?";
+                    Execute();
+                    while (resolving) await System.Threading.Tasks.Task.Delay(50);
+                    if (approving || localAnswer == null || !localAnswer.Contains("Tokyo"))
+                        throw new Exception("Unexpected reply " + feedback.Text);
+                    Console.WriteLine("Free-form control review and question passed");
+                    Think("What country is it in?");
+                    while (resolving) await System.Threading.Tasks.Task.Delay(50);
+                    if (approving || localAnswer == null || !localAnswer.Contains("Japan"))
+                        throw new Exception("Unexpected follow-up " + feedback.Text);
+                    Console.WriteLine("Same-window follow-up passed");
+                }
             }
         }
     }

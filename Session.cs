@@ -100,6 +100,7 @@ partial class Lorea {
             AddKey(new Border(), 4, "\uE711", "Close · " + binding, Close);
             capsule.MouseRightButtonUp += (o,e) => Options();
             feedback.MouseLeftButtonUp += (o,e) => {
+                if (localAnswer != null) { MessageBox.Show(this, localAnswer, "Lorea", MessageBoxButton.OK); return; }
                 if (guided != null && result != null && result.Marks.Count > 1) { NextHint(); return; }
                 if (result != null) MessageBox.Show(this, result.Answer, "Lorea", MessageBoxButton.OK);
             };
@@ -210,7 +211,7 @@ partial class Lorea {
 
         void Edit() {
             if (listening) StopVoice();
-            if (approving || resolving) CancelLocal();
+            if (approving || resolving || planning != null) CancelLocal();
             if (live != null) Redirect("Paused. Edit your request.");
             else Say("");
             ClearPointer();
@@ -227,7 +228,7 @@ partial class Lorea {
             Say("");
             ClearPointer();
             if (guideOnly) {
-                if (!TryLocal(Freefall.Normalize(input.Text))) Say("Try “point to” followed by the control name.");
+                if (!TryLocal(Freefall.Normalize(input.Text))) Think(input.Text.Trim(), null, true);
             } else Execute();
         }
 
@@ -240,6 +241,7 @@ partial class Lorea {
             menu.Add("Choose a window", ChooseWindow);
             menu.Add("Guide only", () => { StopVoice(); ResetView(); guideOnly = !guideOnly; Edit(); Say(guideOnly ? "Guide only · I’ll point without acting." : "Action mode"); }, guideOnly);
             menu.Add("One-shot dictation   F2", Listen);
+            if (localAnswer != null) menu.Add("Read full answer", () => MessageBox.Show(this, localAnswer, "Lorea", MessageBoxButton.OK));
             if (guided != null && result != null && result.Marks.Count > 1) menu.Add("Next hint", NextHint);
             if (result != null) {
                 menu.Add("Read answer aloud", ReadAloud);
