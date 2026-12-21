@@ -1,0 +1,7 @@
+*
+!.gitignore
+!*.cs
+!Build.ps1
+!README.md
+!Freefall-LICENSE.txt
+!Lorea.ico
