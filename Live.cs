@@ -34,6 +34,7 @@ partial class Lorea {
         public bool Safe;
         string identity;
         public string Draft;
+        A.ToggleState? expectedToggle;
 
         public LiveSession(IntPtr handle, string goal) {
             window = handle;
@@ -120,6 +121,7 @@ deletion, security or permission changes. Do not repeat actions that failed to c
         public void Parse(string output) {
             Check();
             Draft = null;
+            expectedToggle = null;
             var fill = Regex.Match(output.Trim(), @"\Afill (\d{1,5}) (\d{1,5}) ([^\r\n]{1,300})\z");
             if (fill.Success) {
                 Draft = fill.Groups[3].Value;
@@ -160,6 +162,9 @@ deletion, security or permission changes. Do not repeat actions that failed to c
                     throw new InvalidOperationException("This action needs manual input. Live stopped.");
                 Description = name;
                 Safe = info.ControlType == A.ControlType.TabItem && Supports(element, A.SelectionItemPattern.Pattern);
+                object toggle;
+                if (!Safe && element.TryGetCurrentPattern(A.TogglePattern.Pattern, out toggle))
+                    expectedToggle = ((A.TogglePattern)toggle).Current.ToggleState;
             }
             if (history.Count > 0 && history.Last() == Description && Action != "scroll")
                 throw new InvalidOperationException("The same target came up twice. Live stopped.");
@@ -206,7 +211,8 @@ deletion, security or permission changes. Do not repeat actions that failed to c
                         current = child;
                         if (Draft != null) {
                             if (info.ControlType == A.ControlType.Edit) chosen = child;
-                        } else if (Supports(child, A.SelectionItemPattern.Pattern) || Supports(child, A.InvokePattern.Pattern)) chosen = child;
+                        } else if (Supports(child, A.SelectionItemPattern.Pattern) ||
+                            Supports(child, A.InvokePattern.Pattern) || Supports(child, A.TogglePattern.Pattern)) chosen = child;
                         break;
                     }
                     child = walker.GetNextSibling(child);
@@ -241,13 +247,21 @@ deletion, security or permission changes. Do not repeat actions that failed to c
                     var field = EmptyField(element);
                     Stop.Token.ThrowIfCancellationRequested();
                     field.SetValue(Draft);
+                } else if (approved && expectedToggle.HasValue) {
+                    if (!element.TryGetCurrentPattern(A.TogglePattern.Pattern, out pattern))
+                        throw new InvalidOperationException("The toggle is no longer available.");
+                    var toggle = (A.TogglePattern)pattern;
+                    if (toggle.Current.ToggleState != expectedToggle.Value)
+                        throw new InvalidOperationException("The setting already changed. Check it before trying again.");
+                    Stop.Token.ThrowIfCancellationRequested();
+                    toggle.Toggle();
                 } else if (element.TryGetCurrentPattern(A.SelectionItemPattern.Pattern, out pattern)) {
                     Stop.Token.ThrowIfCancellationRequested();
                     ((A.SelectionItemPattern)pattern).Select();
                 } else if (approved && element.TryGetCurrentPattern(A.InvokePattern.Pattern, out pattern)) {
                     Stop.Token.ThrowIfCancellationRequested();
                     ((A.InvokePattern)pattern).Invoke();
-                } else throw new InvalidOperationException("Unavailable control.");
+                } else throw new InvalidOperationException("This control needs a manual click.");
             } else throw new InvalidOperationException("No action selected.");
             history.Add(Description);
         }

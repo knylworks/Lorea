@@ -7,6 +7,31 @@ using System.Reflection;
 
 class LiveTest {
     [System.Runtime.InteropServices.DllImport("user32", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] static extern IntPtr FindWindow(string cls, string name);
+    static void CheckToggle(IntPtr window, System.Collections.Generic.List<Lorea.LiveSession.Target> controls) {
+        var item = Lorea.LiveSession.MatchTarget(controls, "Read aloud");
+        if (item == null) throw new Exception("Missing toggle");
+        var toggle = (System.Windows.Automation.TogglePattern)item.Element.GetCurrentPattern(
+            System.Windows.Automation.TogglePattern.Pattern);
+        var initial = toggle.Current.ToggleState;
+        var request = new Lorea.LiveSession(window, "Read aloud");
+        request.Prepare(item, null);
+        bool blocked = false;
+        try { request.Apply(false); } catch (InvalidOperationException) { blocked = true; }
+        if (!blocked || toggle.Current.ToggleState != initial) throw new Exception("Unapproved toggle");
+        request.Apply(true);
+        if (!SpinWait.SpinUntil(() => toggle.Current.ToggleState != initial, 1500))
+            throw new Exception("Toggle did not change");
+        blocked = false;
+        try { request.Apply(true); } catch (InvalidOperationException) { blocked = true; }
+        if (!blocked || toggle.Current.ToggleState == initial) throw new Exception("Stale toggle");
+        var reverse = new Lorea.LiveSession(window, "Read aloud");
+        reverse.Prepare(item, null);
+        reverse.Apply(true);
+        if (!SpinWait.SpinUntil(() => toggle.Current.ToggleState == initial, 1500))
+            throw new Exception("Toggle did not reset");
+        Console.WriteLine("Read aloud toggle, approval and stale state passed");
+    }
+
     [STAThread]
     static int Main(string[] args) {
         if (args.Length > 0 && args[0] == "fixture") {
@@ -24,6 +49,10 @@ class LiveTest {
                 var options = new Button { Text = "Options", Location = new Point(40, 210), Size = new Size(150, 50) };
                 options.Click += (sender, e) => options.Hide();
                 form.Controls.Add(options);
+                form.Controls.Add(new CheckBox {
+                    Text = "Read aloud", Appearance = Appearance.Button,
+                    Location = new Point(40, 270), Size = new Size(150, 45)
+                });
                 form.Controls.Add(new TextBox { AccessibleName = "Title", Location = new Point(218, 217), Width = 260 });
                 form.Controls.Add(new TextBox { AccessibleName = "Password", UseSystemPasswordChar = true, Location = new Point(218, 270), Width = 260 });
                 form.Controls.Add(tabs);
@@ -53,6 +82,7 @@ class LiveTest {
                     var timer = Stopwatch.StartNew();
                     var controls = session.Scan();
                     Console.WriteLine("Found " + controls.Count + " targets in " + timer.ElapsedMilliseconds + " ms");
+                    CheckToggle(handle, controls);
                     var measurements = new System.Collections.Generic.List<long>();
                     for (int i = 0; i < 8; i++) {
                         string label = (i % 2 == 0) ? "Library" : "Home";
