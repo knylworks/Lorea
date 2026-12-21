@@ -27,9 +27,15 @@ partial class Lorea {
     static Companion assistant;
     const int AssistKey = 4811;
 
+    static string binding = "Use the lightning button";
+
     void RegisterAssistant() {
         var h = new WindowInteropHelper(this).Handle;
-        if (!RegisterHotKey(h, AssistKey, 0x4003, 32)) return;
+        if (RegisterHotKey(h, AssistKey, 0x4003, 90)) binding = "Ctrl + Alt + Z";
+        else {
+            tray.ShowBalloonTip(4000, "Lorea", "Shortcuts in use. Open Assistant from the notch.", F.ToolTipIcon.Info);
+            return;
+        }
         HwndSource.FromHwnd(h).AddHook((IntPtr hwnd, int message, IntPtr id, IntPtr data, ref bool handled) => {
             if (message == 0x312 && id.ToInt32() == AssistKey) {
                 handled = true;
@@ -55,7 +61,7 @@ partial class Lorea {
         assistant.Activate();
     }
 
-    sealed class Companion : Window {
+    sealed partial class Companion : Window {
         readonly Lorea host;
         readonly D.Rectangle area;
         readonly IntPtr target;
@@ -63,7 +69,8 @@ partial class Lorea {
         readonly Canvas panel = new Canvas { Width = 560 };
         readonly TextBox input;
         readonly TextBlock feedback;
-        readonly Border voice, run, guide;
+        readonly Border voice, run, guide, handsFree;
+        bool continuous;
         readonly Canvas canvas = new Canvas { Width = 524, Height = 276, Background = Paint("#090A0E") };
         readonly List<Window> badges = new List<Window>();
         SpeechRecognitionEngine recognizer;
@@ -101,7 +108,9 @@ partial class Lorea {
             });
             Text(panel, "L O R E A", 38, 15, 14, White, true);
             Text(panel, "ASSISTANT", 123, 17, 11, Gray, true);
-            Text(panel, "Ctrl + Alt + Space", 386, 16, 12, Gray);
+            handsFree = ButtonAt(213, 9, 121, "Hands-free", StartCommands, false, false);
+            handsFree.ToolTip = "Listen for local commands beginning with Computer";
+            Text(panel, owner.test ? "Ctrl + Alt + Z" : binding, 365, 16, 12, Gray).Width = 136;
             ButtonAt(510, 9, 34, "\uE711", Close, false, true).ToolTip = "Close and cancel";
             var field = Tile(panel, 16, 50, 528, 52, 15, "#242832");
             input = new TextBox {
@@ -123,21 +132,24 @@ partial class Lorea {
             speak.ToolTip = "Read the answer aloud or stop speaking";
             speak.Visibility = Visibility.Hidden;
             feedback.MouseLeftButtonUp += (o,e) => {
+                if (live != null) return;
                 if (result != null) MessageBox.Show(this, result.Answer, "Lorea", MessageBoxButton.OK, MessageBoxImage.Information);
             };
             guide = ButtonAt(248, 161, 145, "Preview screen", GuideButton, false, false);
             run = ButtonAt(401, 161, 142, "Run locally", Execute, true, false);
+            liveButton = ButtonAt(161, 161, 80, "Live", LiveButton, false, false);
+            liveButton.ToolTip = "Work through a task in the app you opened Lorea over";
             input.TextChanged += (o,e) => { if (frame != null || badges.Count > 0) ResetView(); };
             PreviewKeyDown += (o,e) => {
-                if (e.Key == System.Windows.Input.Key.Escape) Close();
+                if (e.Key == System.Windows.Input.Key.Escape) { Close(); return; }
                 if (e.Key == System.Windows.Input.Key.Enter) {
                     e.Handled = true;
-                    if (frame == null && operation == null && !listening) Execute();
+                    if (live == null && frame == null && operation == null && !listening) Execute();
                 }
             };
             panel.MouseLeftButtonDown += (o,e) => {
                 var pt = e.GetPosition(panel);
-                if (pt.Y < 46 && pt.X < 500) DragMove();
+                if (pt.Y < 46 && pt.X < 205) DragMove();
             };
             Loaded += (o,e) => {
                 var dpi = VisualTreeHelper.GetDpi(owner);
@@ -151,6 +163,7 @@ partial class Lorea {
             Height = 216;
             Closed += (o,e) => {
                 closed = true;
+                StopLive();
                 assistant = null;
                 Silence();
                 StopVoice();
@@ -213,13 +226,20 @@ partial class Lorea {
                 if (english == null) return "Windows voice typing fallback";
                 using (var engine = new SpeechRecognitionEngine(english)) {
                     engine.LoadGrammar(new DictationGrammar());
-                    return english.Culture.Name + " dictation loaded";
+                    engine.UnloadAllGrammars();
+                    engine.LoadGrammar(VoiceGrammar(english));
+                    var result = engine.EmulateRecognize("computer next track");
+                    if (result == null || result.Text != "computer next track") return "Voice grammar failed";
+                    return english.Culture.Name + " dictation and command grammar passed";
                 }
             } catch { return "Speech load failed"; }
         }
 
         void StopVoice() {
             listening = false;
+            continuous = false;
+            Label(handsFree, "Hands-free");
+            handsFree.Background = Paint("#303440");
             if (recognizer == null) return;
             var previous = recognizer;
             recognizer = null;
@@ -227,7 +247,49 @@ partial class Lorea {
             voice.Background = Paint("#303440");
         }
 
+        static Grammar VoiceGrammar(RecognizerInfo language) {
+            var commands = new Choices("play pause", "next track", "previous track", "volume up", "volume down",
+                "toggle mute", "show desktop", "task view", "open settings", "open notepad", "open calculator",
+                "open downloads", "open task manager", "open apps", "stop listening", "close assistant");
+            var grammar = new GrammarBuilder { Culture = language.Culture };
+            grammar.Append("computer");
+            grammar.Append(commands);
+            return new Grammar(grammar);
+        }
+
+        void StartCommands() {
+            if (live != null || operation != null) return;
+            if (listening) { StopVoice(); Say("Microphone off."); return; }
+            ResetView();
+            try {
+                var language = SpeechRecognitionEngine.InstalledRecognizers().First(r => r.Culture.TwoLetterISOLanguageName == "en");
+                var current = recognizer = new SpeechRecognitionEngine(language);
+                current.LoadGrammar(VoiceGrammar(language));
+                current.SetInputToDefaultAudioDevice();
+                current.SpeechRecognized += (o,e) => Dispatcher.BeginInvoke(new Action(() => {
+                    if (closed || current != recognizer || e.Result.Confidence < .75f) return;
+                    var command = e.Result.Text.Substring("computer ".Length).Trim().ToLowerInvariant();
+                    if (command == "stop listening") { StopVoice(); Say("Microphone off."); return; }
+                    if (command == "close assistant") { Close(); return; }
+                    input.Text = command;
+                    Execute(true);
+                }));
+                current.RecognizeCompleted += (o,e) => Dispatcher.BeginInvoke(new Action(() => {
+                    if (current == recognizer) { StopVoice(); Say("Voice session ended."); }
+                }));
+                listening = continuous = true;
+                handsFree.Background = Paint("#93394B");
+                Label(handsFree, "Stop listening");
+                Say("Listening locally. Say “Computer, next track” or “Computer, stop listening”.");
+                current.RecognizeAsync(RecognizeMode.Multiple);
+            } catch {
+                StopVoice();
+                Say("Voice commands unavailable. Check the default microphone and English speech pack.");
+            }
+        }
+
         void Listen() {
+            if (live != null) return;
             if (operation != null) return;
             if (listening) { StopVoice(); Say("Microphone off."); return; }
             ResetView();
@@ -277,6 +339,7 @@ partial class Lorea {
         }
 
         void ResetView() {
+            StopLive();
             Silence();
             result = null;
             targets = null;
@@ -301,8 +364,11 @@ partial class Lorea {
             input.Focus();
         }
 
-        void Execute() {
-            if (listening || operation != null) return;
+        void Execute() { Execute(false); }
+
+        void Execute(bool spoken) {
+            if (live != null) { AdvanceLive(); return; }
+            if ((listening && !spoken) || operation != null) return;
             if (frame != null) {
                 if (next != null) ApplyClick();
                 else if (canvas.Tag as string == "ready") SendFrame();
@@ -362,7 +428,9 @@ partial class Lorea {
                 Say("Try an open or pinned app name. For other requests, choose Preview screen.");
                 return;
             }
-            Close();
+            if (spoken && continuous) {
+                Say("Listening locally · " + text + " · Say “Computer, stop listening” to finish.");
+            } else Close();
             action();
         }
 
@@ -387,7 +455,7 @@ partial class Lorea {
         }
 
         async void PreviewScreen() {
-            if (operation != null || listening) return;
+            if (operation != null || listening || live != null) return;
             Silence();
             speak.Visibility = Visibility.Hidden;
             if (string.IsNullOrWhiteSpace(input.Text)) { Say("First type a question about this display."); return; }
@@ -508,6 +576,7 @@ partial class Lorea {
         }
 
         void GuideButton() {
+            if (live != null) { Reset(); return; }
             if (next != null) ShowMarks();
             else PreviewScreen();
         }

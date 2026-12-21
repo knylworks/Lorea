@@ -108,6 +108,10 @@ Never propose clicks for secrets, transactions, sending messages, deletion, secu
     }
 
     public static Guide Ask(byte[] png, int width, int height, string request, CancellationToken cancel) {
+        return Parse(Request(png, Prompt + "Frame " + width + " x " + height + "\nUser request\n" + request, cancel), width, height);
+    }
+
+    public static string Request(byte[] png, string prompt, CancellationToken cancel) {
         string exe = Cli();
         if (exe == null) throw new InvalidOperationException("Open Codex and sign in, then try again.");
         string dir = Path.Combine(Path.GetTempPath(), "Lorea-" + Guid.NewGuid().ToString("N"));
@@ -124,7 +128,7 @@ Never propose clicks for secrets, transactions, sending messages, deletion, secu
             using (var process = Process.Start(info)) {
                 process.BeginOutputReadLine();
                 process.BeginErrorReadLine();
-                var input = Encoding.UTF8.GetBytes(Prompt + "Frame " + width + " x " + height + "\nUser request\n" + request);
+                var input = Encoding.UTF8.GetBytes(prompt);
                 process.StandardInput.BaseStream.Write(input, 0, input.Length);
                 process.StandardInput.Close();
                 var watch = Stopwatch.StartNew();
@@ -136,7 +140,7 @@ Never propose clicks for secrets, transactions, sending messages, deletion, secu
                 }
                 if (process.ExitCode != 0 || !File.Exists(result))
                     throw new InvalidOperationException("Codex could not answer. Check your sign-in and connection.");
-                return Parse(File.ReadAllText(result), width, height);
+                return File.ReadAllText(result).Trim();
             }
         } finally {
             try { File.Delete(image); File.Delete(result); Directory.Delete(dir); } catch (IOException) { }

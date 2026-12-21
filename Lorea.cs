@@ -1512,6 +1512,9 @@ partial class Lorea : Window {
         Hide();
         WatchShell();
         RegisterAssistant();
+        if (Environment.GetCommandLineArgs().Contains("/assistant")) {
+            ShowAssistant();
+        }
         edges.Interval=TimeSpan.FromMilliseconds(40);
         edges.Tick += (o,e) => TrackEdges(F.Cursor.Position);
         edges.Start();
