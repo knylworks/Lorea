@@ -252,7 +252,7 @@ partial class Lorea : Window {
     [DllImport("nvml.dll")] static extern int nvmlDeviceGetUtilizationRates(IntPtr h, out Rates rates);
     [DllImport("nvml.dll")] static extern int nvmlShutdown();
     struct Rates { public uint busy, memory; }
-    struct RectI { public int left, top, right, bottom; }
+    internal struct RectI { public int left, top, right, bottom; }
     struct Memory {
         public uint length, load;
         public ulong total, free, page, freePage, virtualSize, freeVirtual, extra;
@@ -1415,9 +1415,8 @@ partial class Lorea : Window {
             ShowAssistant();
             await Task.Delay(250);
             Snap((FrameworkElement)assistant.Content, "assistant.png");
-            assistant.PreviewFixture();
-            await Task.Delay(160);
-            Snap((FrameworkElement)assistant.Content, "guide.png");
+            await assistant.CheckPointer();
+
             assistant.Close();
             File.WriteAllText(Path.Combine(Dir, "speech.txt"), Companion.SpeechTest());
             Expand(true);

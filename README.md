@@ -4,24 +4,22 @@ Lorea is a Windows 11 desktop dock, media panel and on-demand assistant. Hover a
 
 ## Quick start
 
-Focus the app you want help with. Press **Ctrl + Alt + Z**, type your task or dictate it with the microphone, then select **Live**. Review the app window and select **Start sharing**. Use **Stop** or press **Ctrl + Alt + Z** again to end the session. A local preview is created before sharing begins.
+Focus an app and press **Ctrl + Alt + Z**. A blue orb appears at the top of the monitor. Click **Ask Lorea** to type, or click the orb or microphone to dictate. Review the text and press Enter. Close the assistant with the shortcut again or the X.
 
-Live shares successive snapshots of the selected window, the task and prior action labels with OpenAI via the signed-in Codex CLI. This includes parts of that window hidden behind other windows. It does not stream audio. Avoid private content. Each planning step can consume account usage and take several seconds. Up to eight actions plus a final check are allowed per session. A stop cancels further work and cannot undo a completed action or recall submitted data.
+- **Local commands** include “open Discord”, “open calculator”, “volume down”, “next track”, “minimize window” and “next tab”. App matching uses running and pinned apps.
+- **Live tasks** start with a local capture of the selected app window. The pill names the app before sharing. Press **Start** to share successive images, your request, prior action labels and, when indicated, the last turn with OpenAI through your signed-in Codex CLI. Each step can take several seconds and counts toward account usage. Hidden parts of that window can appear in captures. Avoid sensitive content.
+- **The blue cursor** moves independently of your mouse. It points to the action target and allows your clicks to pass through. Accessible tabs and scrolling run automatically. Other supported selections and invocations need approval. For typing, put the exact text in your request. Review the field and text before approving. Only empty writable fields are eligible. Lorea does not submit the text.
+- **Take over** by moving the mouse while Lorea works. Click the status or microphone to redirect the task. Press Escape twice or Ctrl + Alt + Z to close. A stop cannot undo a completed action or recall a submitted image.
 
-The Windows accessibility interface handles tabs and scrolling automatically. Other supported selections and invocations need **Approve once**. Check the actual control label and marker before approving. Live stops if a target cannot be identified. Some custom apps, protected content, games and cross-process controls do not expose suitable controls. Live cannot type arbitrary text, drag or switch windows. Use **Preview screen** for guidance in those cases.
+## Right-click the pill
 
-## Assistant
+Choose a window to work with another app. Choose **Guide only** for a single image and a pointer without actions. Click a multi-step answer to advance through hints. Right-click for the full answer, speech playback or reset. Reset clears the previous turn.
 
-Press **Ctrl + Alt + Z** on the desired monitor, click the lightning icon in the expanded notch, or select **Lorea Assistant** from the dock menu. Escape closes the panel. A conflicting global shortcut can prevent hotkey registration.
+**Hands-free commands** use Windows English speech recognition while enabled. Begin with “Computer” and say “next track”, “previous track”, “play pause”, “volume up”, “volume down”, “toggle mute”, “show desktop”, “task view”, “open settings”, “open downloads”, “open calculator”, “open notepad”, “open task manager” or “open apps”. These run immediately. Say “Computer, stop listening” or “Computer, close assistant” to finish. The microphone button starts one free-form dictation. Systems without an English recognizer may fall back to Windows voice typing, which may use online processing.
 
-- **Run locally** executes recognized text commands. Try “open Discord”, “open calculator”, “open downloads”, “show desktop”, “volume down”, “next track” or “toggle mute”. App matching uses pinned and running apps. Launch the panel by hotkey over a browser to try “next tab”, “zoom in” or “scroll down a little”. Scroll uses the original pointer position.
-- **Hands-free** listens locally while the panel is open until stopped. Begin with “Computer” and say “next track”, “previous track”, “play pause”, “volume up”, “volume down”, “toggle mute”, “show desktop”, “task view”, “open settings”, “open downloads”, “open calculator”, “open notepad”, “open task manager” or “open apps”. These run immediately. Say “Computer, stop listening” or “Computer, close assistant” to finish. Use the microphone button for free-form dictation.
-- **Microphone** starts one English dictation request with Windows speech recognition. Review the transcript before running it. On systems without the English recognizer, Windows voice typing is offered and may use online speech processing.
-- **Preview screen** captures the full selected display after hiding the panel. Review everything visible, including notifications. **Send to Codex** shares the image and text with OpenAI through the signed-in Codex CLI. Account usage limits apply. Reset clears the preview and cancels pending local work. It cannot recall a submitted image.
-- **Show hints** places numbered markers over visible controls. Click the answer for its full text, or use the speaker to read it aloud. Recapture for another step.
-- **Review click** asks before sending one left click to the first marker. Lorea checks window identity, a small pixel region, modifiers and age. These checks can reject moving targets and cannot guarantee correctness. Always check the target yourself. Avoid sensitive actions. Preview the next screen to continue a multi-step task.
+## Limits
 
-Listening and sharing start only when you activate their controls. Live checks the selected window again after each action. Preview screen submits only a single reviewed display image. The CLI runs in a temporary directory with ephemeral sessions, read-only sandbox and shell tools disabled. Temporary image and response files are removed on normal completion. A crash or forced shutdown may leave files under the system temp directory in a Lorea- prefixed folder.
+Live handles one selected window at a time and up to eight actions per task. It uses Windows accessibility controls. Some browsers, games, custom renderers and protected windows cannot be controlled. Use Guide only for visual instructions. The assistant does not provide unrestricted cursor control or continuous video streaming. The CLI runs with shell tools disabled in a temporary directory. Temporary files are removed on normal completion. A forced shutdown can leave files under the system temporary folder.
 
 ## Build and run
 
@@ -41,10 +39,11 @@ To run the UI checks, launch Lorea.exe /test. It opens the UI briefly and writes
 .\GuideTest.exe
 ~~~
 
-To run the Live integration test, use the following commands. This opens a separate sample window, verifies the approval gate and sends the generated fixture images to Codex to select a tab and check the result.
+Run the generated local fixture with LiveTest.exe offline to test the cursor-independent actions, approval guards and cancellation without contacting a model. For a separate online Live integration test, use the following commands. This opens a separate sample window, verifies the approval gate and sends the generated fixture images to Codex to select a tab and check the result.
 
 ~~~powershell
 .\Build.ps1 -TestLive
+.\LiveTest.exe offline
 .\LiveTest.exe
 ~~~
 
