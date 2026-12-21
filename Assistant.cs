@@ -94,6 +94,7 @@ partial class Lorea {
             };
             Closed += (o,e) => {
                 closed = true;
+                CancelLocal();
                 controls.Stop();
                 StopLive();
                 assistant = null;
@@ -125,7 +126,7 @@ partial class Lorea {
                 using (var engine = new SpeechRecognitionEngine(english)) {
                     engine.LoadGrammar(new DictationGrammar());
                     engine.UnloadAllGrammars();
-                    engine.LoadGrammar(VoiceGrammar(english));
+                    ConfigureSpeech(engine, english);
                     var result = engine.EmulateRecognize("computer next track");
                     if (result == null || result.Text != "computer next track") return "Voice grammar failed";
                     return english.Culture.Name + " dictation and command grammar passed";
@@ -134,6 +135,7 @@ partial class Lorea {
         }
 
         void StopVoice() {
+            realtime = false;
             listening = false;
             continuous = false;
             if (!closed) SetMode("Ask Lorea", false);
@@ -144,58 +146,16 @@ partial class Lorea {
 
         }
 
-        static Grammar VoiceGrammar(RecognizerInfo language) {
-            var commands = new Choices("play pause", "next track", "previous track", "volume up", "volume down",
-                "toggle mute", "show desktop", "task view", "open settings", "open notepad", "open calculator",
-                "open downloads", "open task manager", "open apps", "stop listening", "close assistant");
-            var grammar = new GrammarBuilder { Culture = language.Culture };
-            grammar.Append("computer");
-            grammar.Append(commands);
-            return new Grammar(grammar);
-        }
-
-        void StartCommands() {
-            if (live != null) return;
-            if (listening) { StopVoice(); Say("Microphone off."); return; }
-            ResetView();
-            try {
-                var language = SpeechRecognitionEngine.InstalledRecognizers().First(r => r.Culture.TwoLetterISOLanguageName == "en");
-                var current = recognizer = new SpeechRecognitionEngine(language);
-                current.LoadGrammar(VoiceGrammar(language));
-                MonitorVoice(current);
-                current.SetInputToDefaultAudioDevice();
-                current.SpeechRecognized += (o,e) => Dispatcher.BeginInvoke(new Action(() => {
-                    if (closed || current != recognizer || e.Result.Confidence < .75f) return;
-                    var command = e.Result.Text.Substring("computer ".Length).Trim().ToLowerInvariant();
-                    if (command == "stop listening") { StopVoice(); Say("Microphone off."); return; }
-                    if (command == "close assistant") { Close(); return; }
-                    input.Text = command;
-                    Execute(true);
-                }));
-                current.RecognizeCompleted += (o,e) => Dispatcher.BeginInvoke(new Action(() => {
-                    if (current == recognizer) { StopVoice(); Say("Voice session ended."); }
-                }));
-                listening = continuous = true;
-                SetMode("Listening", false);
-                Say("Listening locally. Say “Computer, next track” or “Computer, stop listening”.");
-                current.RecognizeAsync(RecognizeMode.Multiple);
-            } catch {
-                StopVoice();
-                Say("Voice commands unavailable. Check the default microphone and English speech pack.");
-            }
-        }
-
         void Listen() {
             if (live != null) Redirect("Paused for a new voice instruction.");
-            if (listening) { StopVoice(); Say("Microphone off."); return; }
+            if (listening) { StopVoice(); CancelLocal(); Say("Microphone off."); return; }
             ResetView();
             try {
                 var installed = SpeechRecognitionEngine.InstalledRecognizers();
                 var english = installed.FirstOrDefault(r => r.Culture.TwoLetterISOLanguageName == "en");
                 if (english == null) {
                     Edit();
-                    Say("Use Windows voice typing, then review the text before running it.");
-                    Shortcut(72);
+                    Say("Install English Windows speech recognition or type a command.");
                     return;
                 }
                 var current = recognizer = new SpeechRecognitionEngine(english);
@@ -220,12 +180,13 @@ partial class Lorea {
                 current.RecognizeAsync(RecognizeMode.Single);
             } catch {
                 StopVoice();
-                Say("Speech unavailable. Use Windows voice typing with Win + H.");
+                Say("Speech unavailable. Type a command or check your microphone.");
                 input.Focus();
             }
         }
 
         void ResetView() {
+            CancelLocal();
             StopLive();
             Silence();
             ClearPointer();
@@ -249,6 +210,8 @@ partial class Lorea {
             if (live != null) return;
             if (listening && !spoken) return;
             var text = Freefall.Normalize(input.Text);
+            if (!text.StartsWith("switch to ") && TryLocal(text)) return;
+            CancelLocal();
             Action action = null;
             switch (text) {
                 case "play": case "pause": case "play pause": action = () => host.Media(179); break;
@@ -266,7 +229,7 @@ partial class Lorea {
                 case "open calculator": action = () => host.Launch(Path.Combine(Environment.SystemDirectory, "calc.exe")); break;
                 case "open apps": action = host.ShowApps; break;
             }
-            if (action == null && target != IntPtr.Zero) {
+            if (action == null && target != IntPtr.Zero && (text.EndsWith(" window") || Freefall.BrowserKeys.ContainsKey(text))) {
                 var appTarget = host.Tasks().FirstOrDefault(row => row.handles.Contains(target));
                 if (appTarget != null) {
                     if (text == "minimize window") action = () => ShowWindowAsync(target, 6);
@@ -285,25 +248,26 @@ partial class Lorea {
             if (action == null && app.Length > 0) {
                 var item = host.Tasks().FirstOrDefault(i => i.key == app || i.name.ToLowerInvariant() == app);
                 if (item != null) action = () => {
-                    if (item.handles.Count > 0) host.Switch(item.handles[0], false);
+                    if (item.handles.Count > 0) { target = item.handles[0]; host.Switch(target, false); }
                     else host.Launch(item.file);
                 };
             }
             int wheel = Freefall.Wheel(text);
             if (action == null && wheel != 0 && target != IntPtr.Zero && area.Contains(pointer)) {
                 action = () => {
-                    if (GetAncestor(WindowFromPoint(pointer), 2) != target) return;
+                    if (GetAncestor(WindowFromPoint(pointer), 2) != target) { ScrollTarget(wheel > 0); return; }
                     var under = WindowFromPoint(pointer);
                     int position = (pointer.X & 65535) | (pointer.Y << 16);
                     PostMessage(under, 0x20A, new IntPtr(wheel << 16), new IntPtr(position));
                 };
             }
             if (action == null) {
-                if (!spoken) LiveButton();
+                if (TryLocal(text)) return;
+                ReadyLocal("No matching command. Try “show numbers” or “point to” and a name.");
                 return;
             }
             if (spoken && continuous) {
-                Say("Listening locally · " + text + " · Say “Computer, stop listening” to finish.");
+                ReadyLocal(text);
             } else {
                 suppress = true;
                 input.Clear();
@@ -311,7 +275,8 @@ partial class Lorea {
                 SetMode("Ready", false);
                 Say("");
             }
-            action();
+            try { action(); }
+            catch (Exception ex) { ReadyLocal(ex.Message); }
         }
 
     }

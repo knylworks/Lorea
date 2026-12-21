@@ -1,25 +1,20 @@
-﻿# Lorea
+# Lorea
 
 Lorea is a Windows 11 desktop dock, media panel and on-demand assistant. Hover at the bottom of either screen for the dock. Hover at the top and expand the notch for media and system controls. Right-click the dock for settings or to restore the Windows taskbar.
 
 ## Quick start
 
-Focus an app and press **Ctrl + Alt + Z**. A blue orb appears at the top of the monitor. Click **Ask Lorea** to type, or click the orb or microphone to dictate. Review the text and press Enter. Close the assistant with the shortcut again or the X.
+Focus the app you want to control and press **Ctrl + Alt + Z**. Click the blue orb or press **F3** with the assistant focused to start continuous Windows English speech recognition. The microphone stays active between commands. No wake word is required. Say **stop listening** to finish or use the shortcut again to close Lorea. For a single dictation, use **F2** or the microphone button. You can also type in **Ask Lorea**.
 
-- **Local commands** include “open Discord”, “open calculator”, “volume down”, “next track”, “minimize window” and “next tab”. App matching uses running and pinned apps.
-- **Live tasks** start with a local capture of the selected app window. The pill names the app before sharing. Press **Start** to share successive images, your request, prior action labels and, when indicated, the last turn with OpenAI through your signed-in Codex CLI. Each step can take several seconds and counts toward account usage. Hidden parts of that window can appear in captures. Avoid sensitive content.
-- **The blue cursor** moves independently of your mouse. It points to the action target and allows your clicks to pass through. Accessible tabs and scrolling run automatically. Other supported selections and invocations need approval. For typing, put the exact text in your request. Review the field and text before approving. Only empty writable fields are eligible. Lorea does not submit the text.
-- **Take over** by moving the mouse while Lorea works. Click the status or microphone to redirect the task. Press Escape twice or Ctrl + Alt + Z to close. A stop cannot undo a completed action or recall a submitted image.
-
-## Right-click the pill
-
-Choose a window to work with another app. Choose **Guide only** for a single image and a pointer without actions. Click a multi-step answer to advance through hints. Right-click for the full answer, speech playback or reset. Reset clears the previous turn.
-
-**Hands-free commands** use Windows English speech recognition while enabled. Begin with “Computer” and say “next track”, “previous track”, “play pause”, “volume up”, “volume down”, “toggle mute”, “show desktop”, “task view”, “open settings”, “open downloads”, “open calculator”, “open notepad”, “open task manager” or “open apps”. These run immediately. Say “Computer, stop listening” or “Computer, close assistant” to finish. The microphone button starts one free-form dictation. Systems without an English recognizer may fall back to Windows voice typing, which may use online processing.
+- Say **show numbers** to label up to 20 visible controls. Say **point to three** to preview a target or **select three** to choose it. Existing labels refresh about once per second. Repeat **show numbers** to include new controls.
+- The blue cursor moves independently of your mouse. Partial phrases can preview targets. Only final recognized commands can trigger actions.
+- Try **next tab**, **open calculator**, **volume down** or **next track**. These commands can run immediately. Other control actions may ask you to click **Approve once**.
+- To enter text, type a command such as “type Blue sky into Title”. Review the field and text first. Lorea only accepts empty writable fields and skips password fields.
+- Right-click the pill to choose a window or enable **Guide only** for pointing at controls. Say **cancel** to interrupt a pending action. Stopping cannot undo an action already completed.
 
 ## Limits
 
-Live handles one selected window at a time and up to eight actions per task. It uses Windows accessibility controls. Some browsers, games, custom renderers and protected windows cannot be controlled. Use Guide only for visual instructions. The assistant does not provide unrestricted cursor control or continuous video streaming. The CLI runs with shell tools disabled in a temporary directory. Temporary files are removed on normal completion. A forced shutdown can leave files under the system temporary folder.
+Real-time mode uses Windows speech and accessibility controls locally. It does not stream audio or screenshots to a model. It supports specific commands in one selected window at a time. Games, protected windows and some custom interfaces may expose few or no controls. Recognition accuracy and response time depend on your microphone, speech configuration and the app.
 
 ## Build and run
 
@@ -30,22 +25,14 @@ Use x64 Windows 11 with .NET Framework 4.8, Windows speech components, Windows m
 .\Lorea.exe
 ~~~
 
-For online guidance install and sign in to Codex CLI. Put codex.exe on PATH, open the installed Codex desktop app, or put its absolute CLI path in a local Lorea.codex-path file beside Lorea.exe. The local dock and command actions run independently.
-
-To run the UI checks, launch Lorea.exe /test. It opens the UI briefly and writes local previews and a report containing app names. Keep those files private. The optional GuideTest uses a generated image and a short prompt with the signed-in Codex account.
-
-~~~powershell
-& "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /out:GuideTest.exe Freefall.cs GuideTest.cs
-.\GuideTest.exe
-~~~
-
-Run the generated local fixture with LiveTest.exe offline to test the cursor-independent actions, approval guards and cancellation without contacting a model. For a separate online Live integration test, use the following commands. This opens a separate sample window, verifies the approval gate and sends the generated fixture images to Codex to select a tab and check the result.
+For the offline sample app and simulated speech checks, run both commands below. Keep the offline argument. Running LiveTest without it or running GuideTest uses the legacy online Codex integration.
 
 ~~~powershell
 .\Build.ps1 -TestLive
 .\LiveTest.exe offline
-.\LiveTest.exe
 ~~~
+
+Lorea.exe /test opens the interface briefly and writes local previews and a report containing app names. Keep those files private.
 
 ## Attribution
 

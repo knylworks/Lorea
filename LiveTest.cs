@@ -21,7 +21,9 @@ class LiveTest {
 
                     tabs.TabPages.Add(page);
                 }
-                form.Controls.Add(new Button { Text = "Options", Location = new Point(40, 210), Size = new Size(150, 50) });
+                var options = new Button { Text = "Options", Location = new Point(40, 210), Size = new Size(150, 50) };
+                options.Click += (sender, e) => options.Hide();
+                form.Controls.Add(options);
                 form.Controls.Add(new TextBox { AccessibleName = "Title", Location = new Point(218, 217), Width = 260 });
                 form.Controls.Add(new TextBox { AccessibleName = "Password", UseSystemPasswordChar = true, Location = new Point(218, 270), Width = 260 });
                 form.Controls.Add(tabs);
@@ -47,6 +49,27 @@ class LiveTest {
                 if (!rejected) throw new Exception("Unexpected activation");
                 Console.WriteLine("Unapproved button blocked");
                 if (args.Length > 0 && args[0] == "offline") {
+                    Lorea.CheckLocalSpeech();
+                    var timer = Stopwatch.StartNew();
+                    var controls = session.Scan();
+                    Console.WriteLine("Found " + controls.Count + " targets in " + timer.ElapsedMilliseconds + " ms");
+                    var measurements = new System.Collections.Generic.List<long>();
+                    for (int i = 0; i < 8; i++) {
+                        string label = (i % 2 == 0) ? "Library" : "Home";
+                        var fast = new Lorea.LiveSession(handle, label);
+                        timer.Restart();
+                        var hit = Lorea.LiveSession.MatchTarget(fast.Scan(), label);
+                        if (hit == null) throw new Exception("Missing local target " + label);
+                        fast.Prepare(hit, null);
+                        if (!fast.Safe) throw new Exception("Expected tab");
+                        fast.Apply(false);
+                        measurements.Add(timer.ElapsedMilliseconds);
+                        var selected = (System.Windows.Automation.SelectionItemPattern)hit.Element.GetCurrentPattern(
+                            System.Windows.Automation.SelectionItemPattern.Pattern);
+                        if (!selected.Current.IsSelected) throw new Exception("Tab switch failed");
+                    }
+                    Console.WriteLine("Verified tab selections in ms " + string.Join(", ", measurements));
+                    Lorea.CheckFlow(handle);
                     var edit = new Lorea.LiveSession(handle, "Type this exact text: Blue sky");
                     edit.Capture();
                     bool blocked = false;
@@ -84,6 +107,68 @@ class LiveTest {
                 throw new Exception("Stop failed");
             } catch (Exception ex) { Console.WriteLine(ex.ToString()); return 1; }
             finally { if (!app.HasExited) app.Kill(); }
+        }
+    }
+}
+
+partial class Lorea {
+    internal static void CheckFlow(IntPtr fixture) {
+        var owner = new Lorea(true);
+        owner.screen = System.Windows.Forms.Screen.FromHandle(fixture);
+        var panel = new Companion(owner);
+        Exception failure = null;
+        var frame = new System.Windows.Threading.DispatcherFrame();
+        panel.Loaded += async (o,e) => {
+            try { await panel.RunFlow(fixture); }
+            catch (Exception ex) { failure = ex; }
+            finally { panel.Close(); frame.Continue = false; }
+        };
+        panel.Show();
+        System.Windows.Threading.Dispatcher.PushFrame(frame);
+        owner.Close();
+        if (failure != null) throw failure;
+    }
+
+    sealed partial class Companion {
+        public async System.Threading.Tasks.Task RunFlow(IntPtr fixture) {
+            target = fixture;
+            var language = System.Linq.Enumerable.First(System.Speech.Recognition.SpeechRecognitionEngine.InstalledRecognizers(),
+                r => r.Culture.TwoLetterISOLanguageName == "en");
+            using (var engine = new System.Speech.Recognition.SpeechRecognitionEngine(language)) {
+                ConfigureSpeech(engine, language);
+                listening = continuous = realtime = true;
+                var show = engine.EmulateRecognize("show numbers");
+                if (show == null) throw new Exception("No recognition");
+                ReceiveSpeech(show);
+                for (int i = 0; i < 150 && resolving; i++) await System.Threading.Tasks.Task.Delay(20);
+                if (numbered == null || tags.Count == 0) throw new Exception("No tags " + feedback.Text);
+                int index = numbered.FindIndex(t => t.Name == "Library");
+                if (index == -1) throw new Exception("No visible Library tab");
+                var tab = numbered[index];
+                int button = numbered.FindIndex(t => t.Name == "Options");
+                if (button < 0 || !tags[button].IsVisible) throw new Exception("Missing Options tag");
+                var invoke = (System.Windows.Automation.InvokePattern)numbered[button].Element.GetCurrentPattern(
+                    System.Windows.Automation.InvokePattern.Pattern);
+                invoke.Invoke();
+                await System.Threading.Tasks.Task.Delay(120);
+                RefreshTags();
+                for (int i = 0; i < 100 && updating; i++) await System.Threading.Tasks.Task.Delay(15);
+                if (tags.Count == 0 || !tags[index].IsVisible) throw new Exception("Refresh lost the target");
+                if (tags[button].IsVisible) throw new Exception("Disappeared button still numbered");
+                Console.WriteLine("Number refresh and stale tag removal passed");
+                var watch = Stopwatch.StartNew();
+                var phrase = engine.EmulateRecognize("select " + Numbers[index + 1]);
+                ReceiveSpeech(phrase);
+                for (int i = 0; i < 150 && resolving; i++) await System.Threading.Tasks.Task.Delay(10);
+                long duration = watch.ElapsedMilliseconds;
+                var selected = (System.Windows.Automation.SelectionItemPattern)tab.Element.GetCurrentPattern(
+                    System.Windows.Automation.SelectionItemPattern.Pattern);
+                if (!selected.Current.IsSelected || tags.Count != 0) throw new Exception("Failed tab " + feedback.Text);
+                Console.WriteLine("Simulated phrase through selected tab " + duration + " ms");
+                ReceiveSpeech(engine.EmulateRecognize("stop listening"));
+                if (listening || ghost != null || local != null) throw new Exception("Stop did not clean up");
+                Console.WriteLine("Voice stop and cursor cleanup passed");
+            }
         }
     }
 }

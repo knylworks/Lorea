@@ -17,7 +17,7 @@ using D = System.Drawing;
 partial class Lorea {
     [DllImport("user32")] static extern bool PrintWindow(IntPtr window, IntPtr surface, uint flags);
 
-    internal sealed class LiveSession {
+    internal sealed partial class LiveSession {
         readonly IntPtr window;
         readonly int pid;
         readonly long started;
@@ -181,6 +181,12 @@ deletion, security or permission changes. Do not repeat actions that failed to c
         }
 
         A.AutomationElement FindControl() {
+            if (localElement != null) {
+                var localInfo = localElement.Current;
+                if (localInfo.BoundingRectangle != expectedRect || localInfo.ProcessId != pid || localInfo.IsOffscreen || localInfo.IsPassword || !localInfo.IsEnabled)
+                    throw new InvalidOperationException("Control unavailable.");
+                return localElement;
+            }
             var root = A.AutomationElement.FromHandle(window);
             var rect = root.Current.BoundingRectangle;
             var point = new System.Windows.Point(rect.Left + X * rect.Width / Width, rect.Top + Y * rect.Height / Height);
@@ -326,7 +332,7 @@ deletion, security or permission changes. Do not repeat actions that failed to c
                     if (approve) {
                         await Task.Run(() => session.Apply(true), token);
                         approve = false;
-                        await Task.Delay(550, token);
+                        await Task.Delay(145, token);
                         if (session != live) return;
                         await Task.Run(() => session.Capture(), token);
                         if (session != live) return;
@@ -355,9 +361,9 @@ deletion, security or permission changes. Do not repeat actions that failed to c
                     if (session.Action == "scroll")
                         PointAt(session, session.Width / 2, session.Height / 2, session.Description);
                     SetMode("Working", false);
-                    await Task.Delay(550, token);
+                    await Task.Delay(145, token);
                     await Task.Run(() => session.Apply(false), token);
-                    await Task.Delay(550, token);
+                    await Task.Delay(145, token);
                     await Task.Run(() => session.Capture(), token);
                     if (session != live) return;
                 }

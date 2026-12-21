@@ -86,7 +86,7 @@ partial class Lorea {
             orb.RenderTransformOrigin = new System.Windows.Point(.5, .5);
             orb.RenderTransform = pulse;
             capsule.Children.Add(orb);
-            ActionOn(orb, "Speak · Right-click for options", Listen);
+            ActionOn(orb, "Real-time voice · Right-click for options", BeginRealtime);
             var entry = new Grid { Background = Brushes.Transparent };
             Grid.SetColumn(entry, 1);
             capsule.Children.Add(entry);
@@ -114,7 +114,12 @@ partial class Lorea {
                 if (e.Key == System.Windows.Input.Key.Escape) {
                     e.Handled = true;
                     if (e.IsRepeat) return;
-                    if (live != null) {
+                    if (approving || resolving || tags.Count > 0 || listening) {
+                        StopVoice();
+                        CancelLocal();
+                        SetMode("Ready", false);
+                        Say("");
+                    } else if (live != null) {
                         previousEscape = true;
                         escapeTime = DateTime.UtcNow.Ticks;
                         Redirect("Paused. Press Esc again to close.");
@@ -122,9 +127,12 @@ partial class Lorea {
                 } else if (e.Key == System.Windows.Input.Key.Enter) {
                     e.Handled = true;
                     if (!e.IsRepeat && editing && live == null && !listening) Submit();
+                } else if (e.Key == System.Windows.Input.Key.F3) {
+                    e.Handled = true;
+                    if (!e.IsRepeat) BeginRealtime();
                 } else if (e.Key == System.Windows.Input.Key.F2) {
                     e.Handled = true;
-                    Listen();
+                    if (!e.IsRepeat) Listen();
                 }
             };
             PreviewTextInput += (o,e) => {
@@ -135,6 +143,13 @@ partial class Lorea {
                 input.CaretIndex = input.Text.Length;
             };
             controls.Tick += TrackControl;
+            idleCaption.Tick += (o,e) => {
+                idleCaption.Stop();
+                if (!approving && !editing && live == null && !resolving) {
+                    Say("");
+                    ClearPointer();
+                }
+            };
             SetMode("Ask Lorea", false);
         }
 
@@ -195,6 +210,7 @@ partial class Lorea {
 
         void Edit() {
             if (listening) StopVoice();
+            if (approving || resolving) CancelLocal();
             if (live != null) Redirect("Paused. Edit your request.");
             else Say("");
             ClearPointer();
@@ -204,22 +220,26 @@ partial class Lorea {
         }
 
         void Submit() {
+            if (approving) { ApproveLocal(); return; }
             if (live != null) { AdvanceLive(); return; }
             if (listening || !editing) return;
             if (string.IsNullOrWhiteSpace(input.Text)) { input.Focus(); return; }
             Say("");
             ClearPointer();
-            if (guideOnly) LiveButton();
-            else Execute();
+            if (guideOnly) {
+                if (!TryLocal(Freefall.Normalize(input.Text))) Say("Try “point to” followed by the control name.");
+            } else Execute();
         }
 
         void Options() {
             if (working) Redirect("Paused.");
             var menu = new PopupMenu { Width = 255 };
+            menu.Add(realtime ? "Stop real-time voice" : "Real-time voice   F3", BeginRealtime);
+            menu.Add("Show numbers", () => { if (live == null) TryLocal("show numbers"); });
             menu.Add("Type a request", Edit);
             menu.Add("Choose a window", ChooseWindow);
             menu.Add("Guide only", () => { StopVoice(); ResetView(); guideOnly = !guideOnly; Edit(); Say(guideOnly ? "Guide only · I’ll point without acting." : "Action mode"); }, guideOnly);
-            menu.Add(continuous ? "Stop listening" : "Hands-free commands", StartCommands);
+            menu.Add("One-shot dictation   F2", Listen);
             if (guided != null && result != null && result.Marks.Count > 1) menu.Add("Next hint", NextHint);
             if (result != null) {
                 menu.Add("Read answer aloud", ReadAloud);
@@ -305,11 +325,11 @@ partial class Lorea {
             cursor.BeginAnimation(TopProperty, null);
             cursor.Left = destX - offsetX;
             cursor.Top = destY - offsetY;
-            var span = TimeSpan.FromMilliseconds(380);
+            var span = TimeSpan.FromMilliseconds(135);
             var easing = new CubicEase { EasingMode = EasingMode.EaseInOut };
             cursor.BeginAnimation(LeftProperty, new DoubleAnimation(arrowX - offsetX, cursor.Left, span) { EasingFunction = easing });
             cursor.BeginAnimation(TopProperty, new DoubleAnimation(arrowY - offsetY, cursor.Top, span) { EasingFunction = easing });
-            tag.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(300)));
+            tag.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(105)));
             arrowX = destX;
             arrowY = destY;
             cursor.Show();
@@ -317,6 +337,7 @@ partial class Lorea {
 
         void ChooseWindow() {
             if (listening) StopVoice();
+            CancelLocal();
             if (live != null || ghost != null)
                 Redirect("Choose the next window.");
 
@@ -333,7 +354,7 @@ partial class Lorea {
                         if (IsIconic(h)) ShowWindowAsync(h, 9);
                         Activate();
                         input.Focus();
-                        Say("Window selected. Press Enter to continue.");
+                        Say("Window selected. Type “show numbers” or press F3 for voice.");
                     }, h == target);
                 }
             }
@@ -356,13 +377,14 @@ partial class Lorea {
         }
 
         void TrackControl(object sender, EventArgs args) {
+            CheckLocal();
             bool down = (GetAsyncKeyState(27) & 0x8000) != 0;
             if (down && !previousEscape) {
                 long now = DateTime.UtcNow.Ticks;
                 if (now - escapeTime < TimeSpan.TicksPerMillisecond * 750) { Close(); return; }
                 escapeTime = now;
                 if (live != null) Redirect("Paused. Change the request or press Esc again to close.");
-                else if (listening) StopVoice();
+                else if (listening || approving || resolving) { StopVoice(); CancelLocal(); Say(""); }
             }
             previousEscape = down;
             if (live != null && sharing && working) {
